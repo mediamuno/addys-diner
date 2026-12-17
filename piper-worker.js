@@ -5,8 +5,19 @@ const post=(id,kind,data={})=>self.postMessage({id,kind,...data});
 async function engine(id){
  if(!enginePromise)enginePromise=(async()=>{
   post(id,'progress',{text:'Carregando motor Piper…'});
-  const {Piper}=await import('https://esm.sh/@pedrobef/vozz@0.2.7/piper?target=es2022');
-  return Piper.carregar({dispositivo:'wasm',threads:1,cache:true,aoProgredir:p=>{
+  // A Web Worker has no window/document: vozz would otherwise select Node.
+  // Inject the browser runtime before Piper.carregar (documented API).
+  const base='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
+  const mod=await import(base+'ort.min.mjs');
+  const ort=mod.default?.InferenceSession?mod.default:mod;
+  if(!ort.InferenceSession||!ort.Tensor)throw Error('Runtime ONNX Web inválido');
+  ort.env.wasm.wasmPaths=base;
+  ort.env.wasm.numThreads=1;
+  ort.env.wasm.proxy=false;
+  const {Piper}=await import('https://cdn.jsdelivr.net/npm/@pedrobef/vozz@0.2.7/src/piper.js');
+  if(typeof Piper.usarRuntime!=='function')throw Error('Versão Piper incompatível');
+  Piper.usarRuntime(ort);
+  return Piper.carregar({dispositivo:'wasm',threads:1,cache:true,urlModelo:'https://cdn.jsdelivr.net/gh/Pedro21062014/vozz@main/pt_BR-faber-medium-uint8.onnx',urlConfig:'https://cdn.jsdelivr.net/gh/Pedro21062014/vozz@main/pt_BR-faber-medium-uint8.onnx.json',aoProgredir:p=>{
    const progress=Number(p.progresso);
    post(id,'progress',{text:p.status==='baixando'&&Number.isFinite(progress)?'Baixando voz leve · '+Math.round(progress*100)+'%':'Preparando Piper…'});
   }});
